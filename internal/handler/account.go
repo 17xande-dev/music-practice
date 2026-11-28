@@ -188,12 +188,12 @@ func emailTag(email string) string {
 func (h *Handler) allowLogin(r *http.Request, email string) bool {
 	ip := h.ipAddr(r)
 	if !h.limits.loginIP.Allow(h.ipKey(r)) {
-		h.log.Warn("sign-in rate limited", "email", emailTag(email), "ip", ip, "path", r.URL.Path,
+		h.log.Warn("sign-in rate limited", "email", emailTag(email), "ip", ip, "pattern", r.Pattern,
 			"by_ip", true, "by_email", false)
 		return false
 	}
 	if !h.limits.loginEmail.Allow(ratelimit.AccountKey(email)) {
-		h.log.Warn("sign-in rate limited", "email", emailTag(email), "ip", ip, "path", r.URL.Path,
+		h.log.Warn("sign-in rate limited", "email", emailTag(email), "ip", ip, "pattern", r.Pattern,
 			"by_ip", false, "by_email", true)
 		return false
 	}
@@ -207,7 +207,7 @@ func (h *Handler) checkPassword(r *http.Request, email, pw string) (account.User
 	bad := func(why string) (account.User, bool, error) {
 		// Never the password or the email itself; the why is for the operator
 		// only, the client sees one message.
-		h.log.Warn("sign-in failed", "email", emailTag(email), "ip", h.ipAddr(r), "path", r.URL.Path, "why", why)
+		h.log.Warn("sign-in failed", "email", emailTag(email), "ip", h.ipAddr(r), "pattern", r.Pattern, "why", why)
 		return account.User{}, false, errBadCredentials
 	}
 	u, err := h.accounts.ByEmail(r.Context(), email)

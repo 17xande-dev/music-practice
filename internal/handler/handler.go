@@ -24,6 +24,7 @@ import (
 
 	"github.com/17xande-dev/music-practice/internal/account"
 	"github.com/17xande-dev/music-practice/internal/history"
+	"github.com/17xande-dev/music-practice/internal/middleware"
 
 	"github.com/17xande-dev/password"
 	"github.com/17xande-dev/ratelimit"
@@ -226,10 +227,8 @@ func (h *Handler) Routes() http.Handler { return h.router }
 
 func (h *Handler) newRoutes(origin string) (http.Handler, error) {
 	mux := http.NewServeMux()
-	patterns := make(map[string]bool)
 	h.routes(func(pattern string, f http.Handler) {
 		mux.Handle(pattern, f)
-		patterns[pattern] = true
 	})
 	protection := http.NewCrossOriginProtection()
 	if origin != "" {
@@ -238,11 +237,7 @@ func (h *Handler) newRoutes(origin string) (http.Handler, error) {
 		}
 	}
 	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Handler can return a concrete path for a redirect; only log registered patterns.
-		_, pattern := mux.Handler(r)
-		if !patterns[pattern] {
-			pattern = "unmatched"
-		}
+		pattern := middleware.RoutePattern(mux, r)
 		header := "Origin"
 		if r.Header.Get("Sec-Fetch-Site") != "" {
 			header = "Sec-Fetch-Site"
@@ -258,7 +253,7 @@ func (h *Handler) newRoutes(origin string) (http.Handler, error) {
 	}))
 	// Wrap the whole mux, not just cookie routes: desktop forms and native sync
 	// share the same origin policy. No headers is a supported native request.
-	return adminHeaders(protection.Handler(mux)), nil
+	return middleware.Logging(h.log, mux, adminHeaders(protection.Handler(mux))), nil
 }
 
 // handleFunc registers one route. Every route goes through one, so a test

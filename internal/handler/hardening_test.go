@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/17xande-dev/music-practice/internal/auth"
-	"github.com/17xande-dev/music-practice/internal/middleware"
 	"github.com/17xande-dev/websec/webtest"
 )
 
@@ -234,14 +233,14 @@ func TestFailedSignInsAndLimitsAreLoggedWithoutSecrets(t *testing.T) {
 
 // The JSON API is scanned as well as the form: a successful and a failed
 // /api/token, a /api/sync with the bearer and a DELETE /api/token, through
-// the handler's own log and the access log (Logging wraps the routes). The
+// the handler's own log and the access log (Logging is part of the routes). The
 // issued device token, the submitted password and the bearer header never
 // reach either. The failed sign-in's own line is the required marker, so an
 // empty log cannot pass.
 func TestAPILogsCarryNoTokensOrPasswords(t *testing.T) {
 	log, logs := webtest.Logger(t)
 	s := newTestServerWith(t, func(o *Options) { o.Log = log })
-	routes := middleware.Logging(log)(s.routes)
+	routes := s.routes
 	const email, pw = "api.log.probe@example.test", testPassword
 	s.addUser(t, email, false)
 	c := func() *webtest.Client { return webtest.New(t, routes, csrfTestOrigin) }

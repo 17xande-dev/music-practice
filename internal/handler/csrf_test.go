@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/17xande-dev/music-practice/internal/middleware"
 	"github.com/17xande-dev/websec/webtest"
 )
 
@@ -86,7 +85,7 @@ func csrfTestState(t *testing.T, s *testServer) [3]string {
 func TestCrossOriginRefusalLog(t *testing.T) {
 	log, logs := webtest.Logger(t)
 	s := newTestServerWith(t, func(o *Options) { o.Log = log })
-	c := webtest.New(t, middleware.Logging(log)(s.routes), csrfTestOrigin)
+	c := webtest.New(t, s.routes, csrfTestOrigin)
 	const segment, query, bearer, cookie = "privateSegmentValue", "privateQueryValue", "privateBearerValue", "privateCookieValue"
 	res := c.PostForm("/admin/users/"+segment+"/disable?hidden="+query, nil,
 		webtest.SecFetchSite("cross-site"), webtest.NoOrigin(),
@@ -126,6 +125,11 @@ func TestCrossOriginRefusalLog(t *testing.T) {
 	}
 	if i != len(want) {
 		t.Fatalf("got %d refusal warnings, want %d", i, len(want))
+	}
+	for _, w := range want {
+		if !strings.Contains(text, `"msg":"request","method":"POST","pattern":"`+w[0]+`","status":403`) {
+			t.Errorf("access log missing the pattern %q for the refusal", w[0])
+		}
 	}
 }
 

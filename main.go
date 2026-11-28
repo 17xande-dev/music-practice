@@ -105,11 +105,8 @@ func run(log *slog.Logger, dev bool) error {
 	}
 
 	srv := &http.Server{
-		Addr: cfg.Addr,
-		Handler: middleware.Chain(h.Routes(),
-			middleware.Logging(log),
-			middleware.SecurityHeaders(middleware.Policy{HSTS: cfg.HSTS}),
-		),
+		Addr:              cfg.Addr,
+		Handler:           middleware.SecurityHeaders(middleware.Policy{HSTS: cfg.HSTS})(h.Routes()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

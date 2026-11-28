@@ -4,7 +4,6 @@ package middleware
 import (
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 )
@@ -93,39 +92,35 @@ func (s *statusRecorder) WriteHeader(code int) {
 	s.ResponseWriter.WriteHeader(code)
 }
 
-// Logging writes one structured line per request. Static assets are skipped:
-// every page load fetches several, and they drown out the requests that say
-// what people are actually doing.
-func Logging(log *slog.Logger) Middleware {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			start := time.Now()
-			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-			next.ServeHTTP(rec, r)
-			if strings.HasPrefix(r.URL.Path, "/static/") && rec.status < 400 {
-				return
-			}
-			path := r.URL.Path
-			if rec.status == http.StatusForbidden && r.Pattern == "" {
-				// A cross-origin refusal happens before routing, so no pattern
-				// matched. Its own warning names the registered route; don't
-				// leak the rejected path through this line. A handler's 403
-				// (a non-admin on /admin/...) has a pattern and keeps its path.
-				path = "unmatched"
-			}
-			log.Info("request",
-				"method", r.Method,
-				"path", path,
-				"status", rec.status,
-				"dur", time.Since(start).Round(time.Microsecond))
-		})
+// RoutePattern labels requests before routing, including those refused by a
+// wrapper. Only method-qualified route patterns are logged.
+func RoutePattern(mux *http.ServeMux, r *http.Request) string {
+	_, pattern := mux.Handler(r)
+	// Handler can return a bare redirect path containing user input.
+	if i := strings.IndexAny(pattern, " \t"); i > 0 {
+		method := pattern[:i]
+		if method == r.Method || (method == http.MethodGet && r.Method == http.MethodHead) {
+			return pattern
+		}
 	}
+	return "unmatched"
 }
 
-// Chain applies middleware so the first listed is the outermost.
-func Chain(h http.Handler, m ...Middleware) http.Handler {
-	for _, mw := range slices.Backward(m) {
-		h = mw(h)
-	}
-	return h
+// Logging records the registered route. Successful static requests are skipped
+// because the assets fetched on every page load would drown out other requests.
+func Logging(log *slog.Logger, mux *http.ServeMux, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		pattern := RoutePattern(mux, r)
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		if pattern == "GET /static/" && rec.status < 400 {
+			return
+		}
+		log.InfoContext(r.Context(), "request",
+			"method", r.Method,
+			"pattern", pattern,
+			"status", rec.status,
+			"dur", time.Since(start).Round(time.Microsecond))
+	})
 }
