@@ -435,7 +435,8 @@ starts fresh: the old Coolify box's database is not carried over. The image crea
 the nonroot user it runs as (uid 65532), which Docker copies into a fresh volume, so the server can
 write it without root. At startup and daily after that (from the same loop that sweeps expired sessions), it writes a
 `VACUUM INTO` backup to `/data/backups/music-practice-YYYYMMDD.db` (UTC date; one per day, mode 0600,
-in a folder only the app uses) and keeps the newest seven, via sqlitekit's `Backups`. A backup is an
+in a folder only the app uses) and keeps the newest seven, via sqlitekit's `Backups`. It checks at
+startup and hourly afterward, retrying failures after 15 minutes. A backup is an
 ordinary, complete database file, consistent while the app writes. A leftover
 `music-practice-*.partial` from the previous backup code is deleted once at startup. Backups cover a
 bad migration or a mistaken delete, not losing the volume (see "Decisions still open").

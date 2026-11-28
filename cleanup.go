@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/17xande-dev/music-practice/internal/account"
 	"github.com/17xande-dev/sqlitekit"
 )
 
@@ -43,22 +42,48 @@ func removeStalePartials(log *slog.Logger, dir string) {
 	}
 }
 
-// maintain runs the daily chores until ctx ends: back up the database (which
-// also prunes old backups), and delete expired sessions of both kinds. The
-// first run is at startup. That is not a pre-deploy backup: if today's backup
-// already exists (a same-day deploy) the new binary writes none at boot, so
-// the operator takes a backup before deploying.
-func maintain(ctx context.Context, log *slog.Logger, database *sql.DB, accounts *account.Store, b sqlitekit.Backups) {
+func startBackups(ctx context.Context, log *slog.Logger, database *sql.DB, dbPath string) (*sqlitekit.BackupLoop, error) {
+	b := backups(dbPath)
 	removeStalePartials(log, b.Dir)
+	return b.Start(ctx, database, sqlitekit.BackupSchedule{
+		// A rolling deploy can briefly run two processes on the same volume.
+		LockPath: dbPath + ".backup-lock",
+		Report: func(result sqlitekit.BackupResult) {
+			if result.Err != nil {
+				log.Error("backup", "err", result.Err)
+			} else if result.Made {
+				log.Info("backup", "path", result.Path)
+			}
+		},
+	})
+}
+
+// startMaintenance returns a stop function that joins the sweep before its
+// caller closes the database, even if the listener fails before a signal.
+func startMaintenance(ctx context.Context, log *slog.Logger, deleteExpired func(context.Context) (int64, error)) func() {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		maintain(ctx, log, deleteExpired)
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
+// maintain sweeps at startup and daily so abandoned sessions expire even if
+// their owners never use the credentials again.
+func maintain(ctx context.Context, log *slog.Logger, deleteExpired func(context.Context) (int64, error)) {
 	tick := time.NewTicker(24 * time.Hour)
 	defer tick.Stop()
 	for {
-		if path, made, err := b.Run(ctx, database, time.Now()); err != nil {
-			log.Error("backup", "err", err)
-		} else if made {
-			log.Info("backup", "path", path)
+		n, err := deleteExpired(ctx)
+		if ctx.Err() != nil {
+			return
 		}
-		if n, err := accounts.DeleteExpired(ctx); err != nil {
+		if err != nil {
 			log.Error("expire sessions", "err", err)
 		} else if n > 0 {
 			log.Info("expired sessions", "deleted", n)
