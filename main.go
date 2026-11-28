@@ -31,7 +31,14 @@ func main() {
 	migrateStatus := flag.Bool("migrate-status", false, "list each database migration as applied or pending, and exit")
 	addAdminEmail := flag.String("add-admin", "", "create an admin `EMAIL` with a generated password, print it, and exit")
 	resetEmail := flag.String("reset-password", "", "give `EMAIL` a new generated password, print it, end their sessions, and exit")
+	checkOnly := flag.Bool("check-config", false, "validate the whole server configuration without opening the database or listening, and exit")
 	flag.Parse()
+
+	// Wins over every other mode: it is the deploy rehearsal, and must not
+	// touch the database even when combined with -migrate-status or a user command.
+	if *checkOnly {
+		os.Exit(checkConfig(os.Stdout, os.Stderr))
+	}
 
 	// Each Argon2id hash uses about 64 MiB; keep the same memory cap for
 	// the server and the account commands.
@@ -75,6 +82,23 @@ func main() {
 	}
 }
 
+func newSiteHandler(cfg config.Config, log *slog.Logger, dev bool, accounts *account.Store, records *history.Store) (http.Handler, error) {
+	h, err := handler.New(handler.Options{
+		Log:      log,
+		Dev:      dev,
+		Accounts: accounts,
+		History:  records,
+		ClientIP: cfg.ClientIP,
+
+		CookieSecure: cfg.CookieSecure,
+		BaseURL:      cfg.BaseURL,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return h.Routes(), nil
+}
+
 func run(log *slog.Logger, dev bool) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -90,23 +114,14 @@ func run(log *slog.Logger, dev bool) error {
 	defer database.Close()
 
 	accounts := account.NewStore(database, cfg.Lifetimes)
-	h, err := handler.New(handler.Options{
-		Log:      log,
-		Dev:      dev,
-		Accounts: accounts,
-		History:  history.NewStore(database),
-		ClientIP: cfg.ClientIP,
-
-		CookieSecure: cfg.CookieSecure,
-		BaseURL:      cfg.BaseURL,
-	})
+	h, err := newSiteHandler(cfg, log, dev, accounts, history.NewStore(database))
 	if err != nil {
 		return err
 	}
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           middleware.SecurityHeaders(middleware.Policy{HSTS: cfg.HSTS})(h.Routes()),
+		Handler:           middleware.SecurityHeaders(middleware.Policy{HSTS: cfg.HSTS})(h),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

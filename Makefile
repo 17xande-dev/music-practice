@@ -9,7 +9,7 @@ DB_PATH ?= data/dev.db
 # v1.1.x crashes on Go 1.27; v1.9.0 works.
 GOVULNCHECK_VERSION ?= v1.9.0
 
-.PHONY: build bundle run dev test test-go test-deno check fmt vet lint vulncheck-install vulncheck clean docker deploy logs-prod
+.PHONY: check-config build bundle run dev test test-go test-deno check fmt vet lint vulncheck-install vulncheck clean docker deploy logs-prod
 
 ## build: bundle the frontend, then compile the server that embeds it
 build: bundle
@@ -79,6 +79,10 @@ docker:
 
 # The gem's bin dir is not on PATH everywhere; override with `make deploy KAMAL=/path/to/kamal`.
 KAMAL ?= kamal
+
+## check-config: validate the environment (DB_PATH and the rest) as the server would, without opening the database
+check-config:
+	go run . -check-config
 
 ## deploy: run the check gate, then `kamal deploy` (build, push to ghcr.io, swap in on home-docker)
 deploy: check
